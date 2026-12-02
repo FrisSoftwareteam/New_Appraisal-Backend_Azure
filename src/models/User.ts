@@ -13,7 +13,8 @@ export type UserRole =
   | "employee"
   | "guest"
   | "head_of_corporate_services"
-  | "ceo";
+  | "ceo"
+  | "auditor";
 
 export interface IUser extends Document {
   email: string;
@@ -70,7 +71,8 @@ const UserSchema: Schema = new Schema({
       "employee",
       "guest",
       "head_of_corporate_services",
-      "ceo"
+      "ceo",
+      "auditor"
     ],
     default: "employee"
   },

@@ -5,7 +5,7 @@ import { authenticate, authorize } from '../middleware/auth.middleware';
 const router = express.Router();
 
 // Only admins and HR should see audit logs
-router.get('/', authenticate, authorize(['super_admin', 'hr_admin']), auditController.getAuditLogs);
+router.get('/', authenticate, authorize(['super_admin', 'hr_admin', 'auditor']), auditController.getAuditLogs);
 
 // Only super_admin can clear audit logs
 router.delete('/', authenticate, authorize(['super_admin']), auditController.deleteAllAuditLogs);

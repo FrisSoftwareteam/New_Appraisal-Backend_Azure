@@ -18,7 +18,8 @@ const ADMIN_ROLES = new Set([
   'coo',
   'appraisal_committee',
   'head_of_corporate_services',
-  'ceo'
+  'ceo',
+  'auditor'
 ]);
 
 const PENDING_STATUSES = [

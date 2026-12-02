@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import { auditTrail } from './middleware/audit-trail.middleware';
 
 dotenv.config();
 
@@ -56,6 +57,7 @@ app.use(cors());
 // app.use(helmet());
 app.use(morgan('dev'));
 app.use(express.json());
+app.use(auditTrail);
 
 // Routes
 app.use('/api/auth', authRoutes);

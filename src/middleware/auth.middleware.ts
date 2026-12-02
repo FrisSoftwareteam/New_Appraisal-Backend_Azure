@@ -81,3 +81,10 @@ export const requirePermission = (permission: string) => {
     }
   };
 };
+
+// Read-only Internal Audit access: auditors pass on GET only, everyone else needs the permission.
+export const requirePermissionOrAuditorRead = (permission: string) => {
+  const check = requirePermission(permission);
+  return (req: AuthRequest, res: Response, next: NextFunction) =>
+    req.user?.role === 'auditor' && req.method === 'GET' ? next() : check(req, res, next);
+};
