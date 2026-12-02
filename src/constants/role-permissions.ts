@@ -167,5 +167,12 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     accessLevel: 0,
     description: 'Limited access',
     permissions: perms(['viewAppraisals'])
+  },
+  {
+    name: 'Auditor',
+    slug: 'auditor',
+    accessLevel: 0,
+    description: 'Internal Audit: read-only access to records, logs and reports',
+    permissions: perms(['viewAppraisals', 'viewReports'])
   }
 ];

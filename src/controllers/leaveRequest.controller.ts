@@ -377,7 +377,8 @@ export const actOnLeaveRequest = async (req: AuthRequest, res: Response) => {
 
 export const getAllLeaveRequests = async (req: AuthRequest, res: Response) => {
   try {
-    if (!HR_ROLES.includes(req.user!.role)) {
+    // Auditors may read every request but are kept out of HR_ROLES so they can never approve.
+    if (!HR_ROLES.includes(req.user!.role) && req.user!.role !== 'auditor') {
       return res.status(403).json({ message: 'Admin access required' });
     }
 

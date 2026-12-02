@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type AuditAction = "create" | "update" | "delete" | "submit" | "approve" | "reject" | "comment" | "reassign";
+export type AuditAction = "create" | "update" | "delete" | "submit" | "approve" | "reject" | "comment" | "reassign" | "login";
 
 export interface IAuditLog extends Document {
   userId: mongoose.Types.ObjectId;

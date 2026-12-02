@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import User from "../models/User";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import { createAuditLog } from "./audit.controller";
 
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key";
 
@@ -41,6 +42,7 @@ export const login = async (req: Request, res: Response) => {
       }
     );
 
+    await createAuditLog(user._id.toString(), "login", "User", user._id.toString(), `${user.email} signed in (password)`, undefined, { method: "password", ip: req.ip });
     res.send({ user, token });
   } catch (error) {
     res.status(500).send(error);
@@ -100,6 +102,7 @@ export const loginWithMicrosoft = async (req: Request, res: Response) => {
       }
     );
 
+    await createAuditLog(user._id.toString(), "login", "User", user._id.toString(), `${user.email} signed in (microsoft)`, undefined, { method: "microsoft", ip: req.ip });
     res.send({ user, token });
   } catch (error) {
     console.error("Microsoft Login Error:", error);
@@ -172,6 +175,7 @@ export const debugLogin = async (req: Request, res: Response) => {
       }
     );
 
+    await createAuditLog(user._id.toString(), "login", "User", user._id.toString(), `${user.email} signed in (debug)`, undefined, { method: "debug", ip: req.ip });
     res.send({ user, token });
   } catch (error) {
     console.error("Debug login error:", error);

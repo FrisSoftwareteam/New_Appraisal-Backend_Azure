@@ -36,6 +36,19 @@ export const getAuditLogs = async (req: Request, res: Response) => {
       query.entityType = String(entity).trim();
     }
 
+    // from/to are ISO instants; the client sends local-day boundaries so the range matches the user's calendar day.
+    const createdAt: Record<string, Date> = {};
+    for (const [key, op] of [['from', '$gte'], ['to', '$lte']] as const) {
+      const raw = req.query[key];
+      if (typeof raw !== 'string' || !raw) continue;
+      const date = new Date(raw);
+      if (Number.isNaN(date.getTime())) {
+        return res.status(400).json({ message: `Invalid '${key}' date` });
+      }
+      createdAt[op] = date;
+    }
+    if (Object.keys(createdAt).length) query.createdAt = createdAt;
+
     const searchStr = typeof search === 'string' ? search.trim() : '';
     if (searchStr) {
       const searchRegex = new RegExp(escapeRegex(searchStr), 'i');

@@ -1878,7 +1878,9 @@ function ensureAttendanceAdmin(req: AuthRequest, res: Response) {
     return false;
   }
 
-  if (!['hr_admin', 'super_admin'].includes(req.user.role)) {
+  // Auditors get read-only access: any non-GET attendance admin operation is refused.
+  const isReadOnlyAuditor = req.user.role === 'auditor' && req.method === 'GET';
+  if (!isReadOnlyAuditor && !['hr_admin', 'super_admin'].includes(req.user.role)) {
     res.status(403).json({ message: 'Only HR Admin or Super Admin can access attendance operations.' });
     return false;
   }
