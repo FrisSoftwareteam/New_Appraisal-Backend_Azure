@@ -2,6 +2,8 @@ import express from 'express';
 import { 
   initiateAppraisal, 
   submitReview,
+  getDraft,
+  saveDraft,
   rejectAppraisal, 
   acceptAppraisal,
   getAppraisalById,
@@ -56,6 +58,10 @@ router.get('/:id', authenticate, getAppraisalById);
 
 // Submit Review (Generic)
 router.post('/:id/review', authenticate, submitReview);
+
+// Unfinished review (save & resume)
+router.get('/:id/draft', authenticate, getDraft);
+router.put('/:id/draft', authenticate, saveDraft);
 
 // Reject Appraisal
 router.post('/:id/reject', authenticate, rejectAppraisal);
