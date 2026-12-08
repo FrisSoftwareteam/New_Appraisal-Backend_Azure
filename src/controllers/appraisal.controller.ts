@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import Appraisal from '../models/Appraisal';
+import AppraisalDraft from '../models/AppraisalDraft';
 import AppraisalTemplate from '../models/AppraisalTemplate';
 import AppraisalFlow from '../models/AppraisalFlow';
 import AppraisalPeriod from '../models/AppraisalPeriod';
@@ -246,6 +247,7 @@ export const submitReview = async (req: AuthRequest, res: Response) => {
     appraisal.rejectionReason = undefined;
 
     await appraisal.save();
+    await AppraisalDraft.deleteOne({ appraisal: appraisal._id, stepId, user: req.user?._id });
 
     // Audit Log
     await createAuditLog(
@@ -284,6 +286,63 @@ export const submitReview = async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('Error submitting review:', error);
     res.status(500).json({ message: 'Error submitting review', error });
+  }
+};
+
+// Get the caller's own unfinished review for a step (null if none)
+export const getDraft = async (req: AuthRequest, res: Response) => {
+  try {
+    const draft = await AppraisalDraft.findOne({
+      appraisal: req.params.id,
+      stepId: String(req.query.stepId || ''),
+      user: req.user?._id,
+    }).lean();
+    res.json(draft);
+  } catch (error) {
+    console.error('Error fetching draft:', error);
+    res.status(500).json({ message: 'Error fetching draft' });
+  }
+};
+
+// Save an unfinished review without submitting it. Same access checks as submitReview.
+export const saveDraft = async (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { stepId, responses, comments } = req.body;
+
+    if (!stepId || !Array.isArray(responses)) {
+      return res.status(400).json({ message: 'stepId and responses are required' });
+    }
+
+    const appraisal = await Appraisal.findById(id).populate('workflow');
+    if (!appraisal) return res.status(404).json({ message: 'Appraisal not found' });
+
+    if (appraisal.status === 'completed') {
+      return res.status(400).json({ message: 'This appraisal is already completed.' });
+    }
+
+    const workflow: any = appraisal.workflow;
+    if (!workflow.steps.some((s: any) => (s._id || s.id).toString() === stepId)) {
+      return res.status(400).json({ message: 'Invalid step ID' });
+    }
+
+    const assignment = appraisal.stepAssignments.find(sa => sa.stepId === stepId);
+    if (!assignment) {
+      return res.status(400).json({ message: 'Step assignment not found' });
+    }
+    if (assignment.assignedUser?.toString() !== req.user?._id?.toString() && req.user?.role !== 'super_admin') {
+      return res.status(403).json({ message: 'You are not assigned to this step' });
+    }
+
+    const draft = await AppraisalDraft.findOneAndUpdate(
+      { appraisal: appraisal._id, stepId, user: req.user?._id },
+      { responses, comments },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    res.json(draft);
+  } catch (error) {
+    console.error('Error saving draft:', error);
+    res.status(500).json({ message: 'Error saving draft' });
   }
 };
 
@@ -638,6 +697,7 @@ export const deleteAppraisal = async (req: AuthRequest, res: Response) => {
 
     // Delete the appraisal
     await Appraisal.findByIdAndDelete(id);
+    await AppraisalDraft.deleteMany({ appraisal: id });
 
     // Find the period to get its ID
     const period = await AppraisalPeriod.findOne({ name: periodName });
@@ -684,6 +744,7 @@ export const deleteAppraisal = async (req: AuthRequest, res: Response) => {
 export const deleteAllAppraisals = async (req: AuthRequest, res: Response) => {
   try {
     const result = await Appraisal.deleteMany({});
+    await AppraisalDraft.deleteMany({});
     res.status(200).json({ 
       message: 'All appraisals deleted successfully', 
       deletedCount: result.deletedCount 
