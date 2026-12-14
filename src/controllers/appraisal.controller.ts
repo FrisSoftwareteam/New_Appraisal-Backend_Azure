@@ -631,6 +631,7 @@ export const getAllAppraisals = async (req: Request, res: Response) => {
       .populate('employee', 'firstName lastName email department')
       .populate('template', 'name')
       .populate('workflow')
+      .populate('stepAssignments.assignedUser', 'firstName lastName')
       .sort({ createdAt: -1 });
     res.json(appraisals);
   } catch (error) {

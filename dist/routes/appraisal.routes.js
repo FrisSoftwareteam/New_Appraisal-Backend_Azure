@@ -31,6 +31,9 @@ router.get('/assigned-reviews', auth_middleware_1.authenticate, appraisal_contro
 router.get('/:id', auth_middleware_1.authenticate, appraisal_controller_1.getAppraisalById);
 // Submit Review (Generic)
 router.post('/:id/review', auth_middleware_1.authenticate, appraisal_controller_1.submitReview);
+// Unfinished review (save & resume)
+router.get('/:id/draft', auth_middleware_1.authenticate, appraisal_controller_1.getDraft);
+router.put('/:id/draft', auth_middleware_1.authenticate, appraisal_controller_1.saveDraft);
 // Reject Appraisal
 router.post('/:id/reject', auth_middleware_1.authenticate, appraisal_controller_1.rejectAppraisal);
 // Accept Appraisal

@@ -4,6 +4,7 @@ export const LEAVE_TYPES = ['annual_leave', 'casual_leave', 'compassionate_leave
 export const LEAVE_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'cancelled'] as const;
 export const APPROVAL_STEP_STATUSES = ['pending', 'approved', 'rejected'] as const;
 export const LEAVE_ALLOWANCE_OPTIONS = ['already_claimed', 'required', 'not_required'] as const;
+export const LEAVE_SOURCES = ['application', 'hr_record'] as const;
 export const RETURN_STATUSES = ['not_marked', 'pending_confirmation', 'confirmed', 'rejected'] as const;
 
 export type LeaveType = (typeof LEAVE_TYPES)[number];
@@ -48,6 +49,9 @@ export interface ILeaveRequest extends Document {
   returnReviewedAt?: Date;
   returnReviewNote?: string;
   daysRefunded?: number;
+
+  source: (typeof LEAVE_SOURCES)[number];
+  recordedByName?: string;
 
   createdAt: Date;
   updatedAt: Date;
@@ -107,6 +111,10 @@ const LeaveRequestSchema = new Schema<ILeaveRequest>(
     returnReviewedAt: { type: Date },
     returnReviewNote: { type: String, trim: true, maxlength: 600 },
     daysRefunded: { type: Number },
+
+    // hr_record = past leave entered by HR rather than applied for through the workflow
+    source: { type: String, enum: LEAVE_SOURCES, default: 'application' },
+    recordedByName: { type: String, trim: true, maxlength: 120 },
   },
   { timestamps: true }
 );

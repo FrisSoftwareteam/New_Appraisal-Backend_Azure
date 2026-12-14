@@ -28,6 +28,8 @@ export interface IAppraisalQuestion {
   isScored: boolean;
   correctAnswer?: string;
   trainingSignal?: TrainingSignalKind;
+  /** Attendance questions only: office days required per week (1–4). Unset = every weekday. */
+  requiredDaysPerWeek?: number;
 }
 
 export interface IAppraisalTemplate extends Document {
@@ -66,6 +68,7 @@ const AppraisalQuestionSchema: Schema = new Schema({
   // the field declared, strict mode silently dropped it on save.
   correctAnswer: { type: String },
   trainingSignal: { type: String, enum: TRAINING_SIGNAL_KINDS },
+  requiredDaysPerWeek: { type: Number, min: 1, max: 5 },
 });
 
 const AppraisalTemplateSchema: Schema = new Schema({
