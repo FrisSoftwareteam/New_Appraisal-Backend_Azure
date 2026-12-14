@@ -12,7 +12,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.requirePermission = exports.authorize = exports.authenticate = void 0;
+exports.requirePermissionOrAuditorRead = exports.requirePermission = exports.authorize = exports.authenticate = void 0;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const User_1 = __importDefault(require("../models/User"));
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
@@ -81,3 +81,9 @@ const requirePermission = (permission) => {
     });
 };
 exports.requirePermission = requirePermission;
+// Read-only Internal Audit access: auditors pass on GET only, everyone else needs the permission.
+const requirePermissionOrAuditorRead = (permission) => {
+    const check = (0, exports.requirePermission)(permission);
+    return (req, res, next) => { var _a; return ((_a = req.user) === null || _a === void 0 ? void 0 : _a.role) === 'auditor' && req.method === 'GET' ? next() : check(req, res, next); };
+};
+exports.requirePermissionOrAuditorRead = requirePermissionOrAuditorRead;

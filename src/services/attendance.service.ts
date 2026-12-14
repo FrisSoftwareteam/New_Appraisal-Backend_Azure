@@ -15,7 +15,9 @@ import {
 import {
   AttendanceSummary,
   MonthlyAttendanceSummary,
+  WeeklyAttendanceBreakdown,
   buildMonthlyAttendanceBreakdown,
+  buildWeeklyAttendanceBreakdown,
   countWeekdaysInRange,
   getMonthBounds,
   isValidDateKey,
@@ -90,6 +92,7 @@ export interface AttendanceInsights {
   endDate: string;
   summary: AttendanceSummary;
   monthlyBreakdown: MonthlyAttendanceSummary[];
+  weeklyBreakdown: WeeklyAttendanceBreakdown[];
   records: SerializedAttendanceRecord[];
 }
 
@@ -259,6 +262,7 @@ export async function getAttendanceInsightsForRange(
       excusedDateKeys,
       timeZone: ATTENDANCE_TIMEZONE
     }),
+    weeklyBreakdown: buildWeeklyAttendanceBreakdown(metricRecords, start, end, excusedDateKeys),
     records: metricRecords.map(serializeAttendanceRecord)
   };
 }

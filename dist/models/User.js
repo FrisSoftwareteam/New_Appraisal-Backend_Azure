@@ -54,7 +54,8 @@ const UserSchema = new mongoose_1.Schema({
             "employee",
             "guest",
             "head_of_corporate_services",
-            "ceo"
+            "ceo",
+            "auditor"
         ],
         default: "employee"
     },

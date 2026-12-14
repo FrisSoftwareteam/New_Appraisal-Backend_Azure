@@ -16,6 +16,7 @@ exports.debugLogin = exports.getMe = exports.loginWithMicrosoft = exports.login 
 const User_1 = __importDefault(require("../models/User"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
+const audit_controller_1 = require("./audit.controller");
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key";
 const login = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
@@ -45,6 +46,7 @@ const login = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         const token = jsonwebtoken_1.default.sign({ id: user._id.toString(), role: user.role }, JWT_SECRET, {
             expiresIn: "24h",
         });
+        yield (0, audit_controller_1.createAuditLog)(user._id.toString(), "login", "User", user._id.toString(), `${user.email} signed in (password)`, undefined, { method: "password", ip: req.ip });
         res.send({ user, token });
     }
     catch (error) {
@@ -96,6 +98,7 @@ const loginWithMicrosoft = (req, res) => __awaiter(void 0, void 0, void 0, funct
         const token = jsonwebtoken_1.default.sign({ id: user._id.toString(), role: user.role }, JWT_SECRET, {
             expiresIn: "24h",
         });
+        yield (0, audit_controller_1.createAuditLog)(user._id.toString(), "login", "User", user._id.toString(), `${user.email} signed in (microsoft)`, undefined, { method: "microsoft", ip: req.ip });
         res.send({ user, token });
     }
     catch (error) {
@@ -161,6 +164,7 @@ const debugLogin = (req, res) => __awaiter(void 0, void 0, void 0, function* () 
         const token = jsonwebtoken_1.default.sign({ id: user._id.toString(), role: user.role }, JWT_SECRET, {
             expiresIn: "24h",
         });
+        yield (0, audit_controller_1.createAuditLog)(user._id.toString(), "login", "User", user._id.toString(), `${user.email} signed in (debug)`, undefined, { method: "debug", ip: req.ip });
         res.send({ user, token });
     }
     catch (error) {

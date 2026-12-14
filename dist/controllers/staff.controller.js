@@ -45,7 +45,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.bulkImportSalaryData = exports.updateStaffNotch = exports.getStaffStats = exports.deleteAllStaff = exports.deletePendingStaff = exports.resolvePendingStaff = exports.getPendingStaff = exports.importStaff = exports.getStaffFilters = exports.excludeFromCycle = exports.deleteStaff = exports.updateStaff = exports.getAllStaff = void 0;
+exports.bulkImportSalaryData = exports.updateStaffNotch = exports.getStaffStats = exports.deleteAllStaff = exports.deletePendingStaff = exports.resolvePendingStaff = exports.getPendingStaff = exports.importStaff = exports.getStaffFilters = exports.excludeFromCycle = exports.deleteStaff = exports.updateStaff = exports.getAllStaff = exports.getStaffOptions = void 0;
 const xlsx = __importStar(require("xlsx"));
 const User_1 = __importDefault(require("../models/User"));
 const Grade_1 = __importDefault(require("../models/Grade"));
@@ -57,45 +57,102 @@ const AppraisalTemplate_1 = __importDefault(require("../models/AppraisalTemplate
 const LeaveBalance_1 = __importDefault(require("../models/LeaveBalance"));
 const audit_controller_1 = require("./audit.controller");
 const training_service_1 = require("../services/training.service");
+/** Shared list filters for getAllStaff / getStaffOptions. */
+function buildStaffListQuery(req) {
+    const { search, department, division, grade } = req.query;
+    const query = {};
+    if (search && typeof search === 'string') {
+        query.$or = [
+            { firstName: { $regex: search, $options: 'i' } },
+            { lastName: { $regex: search, $options: 'i' } },
+            { email: { $regex: search, $options: 'i' } }
+        ];
+    }
+    if (department && department !== 'All Departments') {
+        query.department = department;
+    }
+    if (division && division !== 'All Divisions') {
+        query.division = division;
+    }
+    if (grade && grade !== 'All Grades') {
+        query.grade = grade;
+    }
+    if (req.query.role) {
+        query.role = req.query.role;
+    }
+    return query;
+}
+function flattenTrainingSignalIds(signalMap) {
+    return [
+        ...signalMap.employee_need,
+        ...signalMap.appraiser_recommendation,
+        ...signalMap.action_recommended
+    ];
+}
+/** Keep only responses whose questionId is in the training-signal set. */
+function slimReviewResponsesExpression(reviewsPath, signalIds) {
+    return {
+        $map: {
+            input: { $ifNull: [reviewsPath, []] },
+            as: 'review',
+            in: {
+                responses: {
+                    $filter: {
+                        input: { $ifNull: ['$$review.responses', []] },
+                        as: 'response',
+                        cond: { $in: ['$$response.questionId', signalIds] }
+                    }
+                }
+            }
+        }
+    };
+}
+// Lightweight staff list for dropdowns / pickers — identity fields only, no appraisals.
+const getStaffOptions = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    try {
+        const query = buildStaffListQuery(req);
+        const staff = yield User_1.default.find(query)
+            .select('_id firstName lastName email department division grade role unit jobTitle avatar')
+            .sort({ lastName: 1, firstName: 1 })
+            .lean();
+        res.status(200).json(staff);
+    }
+    catch (error) {
+        console.error('Error fetching staff options:', error);
+        res.status(500).json({ message: 'Error fetching staff options' });
+    }
+});
+exports.getStaffOptions = getStaffOptions;
 // Get all staff with optional filtering
 const getAllStaff = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const { search, department, division, grade } = req.query;
-        // Build query object
-        const query = {};
-        // Search by name or email
-        if (search && typeof search === 'string') {
-            query.$or = [
-                { firstName: { $regex: search, $options: 'i' } },
-                { lastName: { $regex: search, $options: 'i' } },
-                { email: { $regex: search, $options: 'i' } }
-            ];
-        }
-        // Filter by department
-        if (department && department !== 'All Departments') {
-            query.department = department;
-        }
-        // Filter by division
-        if (division && division !== 'All Divisions') {
-            query.division = division;
-        }
-        // Filter by grade
-        if (grade && grade !== 'All Grades') {
-            query.grade = grade;
-        }
-        // Filter by role
-        if (req.query.role) {
-            query.role = req.query.role;
-        }
+        const query = buildStaffListQuery(req);
         const staff = yield User_1.default.find(query).select('-password').lean();
+        // Shared with the Training module and report exports so a template question-id
+        // change is picked up everywhere at once. Resolved before the aggregate so we
+        // can project appraisals down to only the responses those signals need.
+        const signalMap = yield (0, training_service_1.getTrainingSignalMap)();
+        const signalIds = flattenTrainingSignalIds(signalMap);
         // Fetch latest appraisal per staff member. Doing the "latest per employee"
         // reduction in Mongo (rather than pulling every historical appraisal - full
         // nested reviews/history/adminEditedVersion documents - and reducing in JS)
         // avoids transferring the entire appraisal history for every listed employee
-        // just to read two response strings off the newest one.
+        // just to read two response strings off the newest one. The $project further
+        // strips each review down to training-signal question responses only.
         const staffIds = staff.map(s => s._id);
         const latestAppraisals = yield Appraisal_1.default.aggregate([
             { $match: { employee: { $in: staffIds } } },
+            {
+                $project: {
+                    employee: 1,
+                    createdAt: 1,
+                    period: 1,
+                    reviews: slimReviewResponsesExpression('$reviews', signalIds),
+                    adminEditedVersion: {
+                        reviews: slimReviewResponsesExpression('$adminEditedVersion.reviews', signalIds)
+                    }
+                }
+            },
             { $sort: { employee: 1, createdAt: -1 } },
             {
                 $group: {
@@ -112,9 +169,6 @@ const getAllStaff = (req, res) => __awaiter(void 0, void 0, void 0, function* ()
         latestAppraisals.forEach(app => {
             appraisalMap.set(String(app._id), app);
         });
-        // Shared with the Training module and report exports so a template question-id
-        // change is picked up everywhere at once.
-        const signalMap = yield (0, training_service_1.getTrainingSignalMap)();
         const staffWithTraining = staff.map((member) => {
             const app = appraisalMap.get(String(member._id));
             const signals = (0, training_service_1.extractTrainingRecommendationSignals)(app ? Object.assign(Object.assign({}, app), { _id: app.appraisalId }) : null, signalMap);

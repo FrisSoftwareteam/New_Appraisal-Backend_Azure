@@ -258,6 +258,45 @@ export function buildMonthlyAttendanceBreakdown(
   });
 }
 
+export interface WeeklyAttendanceBreakdown {
+  /** Monday of the week (YYYY-MM-DD). */
+  weekStart: string;
+  /** Weekdays of this week inside the range and not excused. */
+  availableDays: number;
+  /** Available days with a check-in. */
+  presentDays: number;
+}
+
+/** Per-week counts so a "N days per week" attendance rule can be scored. */
+export function buildWeeklyAttendanceBreakdown(
+  records: AttendanceMetricRecord[],
+  startDate: Date,
+  endDate: Date,
+  excusedDateKeys?: Set<string>
+): WeeklyAttendanceBreakdown[] {
+  const presentKeys = new Set(dedupeByDate(records).map((record) => record.dateKey));
+  const weeks = new Map<string, WeeklyAttendanceBreakdown>();
+  const cursor = asStartOfDayUtc(startDate);
+  const end = asStartOfDayUtc(endDate);
+
+  while (cursor <= end) {
+    const day = cursor.getUTCDay();
+    const dateKey = toDateKey(cursor);
+    if (day !== 0 && day !== 6 && !excusedDateKeys?.has(dateKey)) {
+      const monday = new Date(cursor);
+      monday.setUTCDate(cursor.getUTCDate() - (day - 1));
+      const weekStart = toDateKey(monday);
+      const week = weeks.get(weekStart) ?? { weekStart, availableDays: 0, presentDays: 0 };
+      week.availableDays += 1;
+      if (presentKeys.has(dateKey)) week.presentDays += 1;
+      weeks.set(weekStart, week);
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return Array.from(weeks.values());
+}
+
 export function listMonthKeysInRange(startDate: Date, endDate: Date) {
   if (startDate > endDate) {
     return [];

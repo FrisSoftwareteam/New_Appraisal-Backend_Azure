@@ -101,7 +101,8 @@ const getAppraisalAttendanceInsights = async (appraisal: any) => {
       startDate: insights.startDate,
       endDate: insights.endDate,
       summary: insights.summary,
-      monthlyBreakdown: insights.monthlyBreakdown
+      monthlyBreakdown: insights.monthlyBreakdown,
+      weeklyBreakdown: insights.weeklyBreakdown
     };
   } catch (error) {
     console.error('Error computing appraisal attendance insights:', error);

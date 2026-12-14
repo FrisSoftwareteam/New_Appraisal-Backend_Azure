@@ -11,6 +11,10 @@ const router = express_1.default.Router();
 const upload = (0, multer_1.default)({ storage: multer_1.default.memoryStorage() });
 // Get staff statistics
 router.get('/stats', auth_middleware_1.authenticate, staff_controller_1.getStaffStats);
+// Lightweight identity list for dropdowns / pickers (before /:id routes)
+router.get('/options', auth_middleware_1.authenticate, staff_controller_1.getStaffOptions);
+// Get unique filter options
+router.get('/filters', auth_middleware_1.authenticate, staff_controller_1.getStaffFilters);
 // Get all staff with optional filters
 router.get('/', auth_middleware_1.authenticate, staff_controller_1.getAllStaff);
 // Pending staff routes
@@ -31,6 +35,4 @@ router.post('/:id/exclude', auth_middleware_1.authenticate, (0, auth_middleware_
 router.post('/import', auth_middleware_1.authenticate, (0, auth_middleware_1.requirePermission)('manageUsers'), upload.single('file'), staff_controller_1.importStaff);
 // Bulk seed notch + initial leave-balance carryover for existing staff
 router.post('/bulk-import-salary-data', auth_middleware_1.authenticate, (0, auth_middleware_1.requirePermission)('manageSalarySettings'), upload.single('file'), staff_controller_1.bulkImportSalaryData);
-// Get unique filter options
-router.get('/filters', auth_middleware_1.authenticate, staff_controller_1.getStaffFilters);
 exports.default = router;

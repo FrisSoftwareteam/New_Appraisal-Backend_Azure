@@ -67,6 +67,7 @@ const AppraisalQuestionSchema = new mongoose_1.Schema({
     // the field declared, strict mode silently dropped it on save.
     correctAnswer: { type: String },
     trainingSignal: { type: String, enum: exports.TRAINING_SIGNAL_KINDS },
+    requiredDaysPerWeek: { type: Number, min: 1, max: 5 },
 });
 const AppraisalTemplateSchema = new mongoose_1.Schema({
     name: { type: String, required: true },

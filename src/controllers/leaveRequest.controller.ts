@@ -13,6 +13,7 @@ import {
 } from '../services/email.service';
 import { applyLeaveApprovalToBalance, refundLeaveDaysForEarlyReturn } from '../services/salary.service';
 import { createNotification } from './notification.controller';
+import { createAuditLog } from './audit.controller';
 import { isValidDateKey } from '../utils/attendance-metrics';
 import { getTodayDateKey } from '../services/attendance.service';
 
@@ -31,6 +32,41 @@ const LEAVE_TYPE_LABELS: Record<string, string> = {
   exam_leave: 'Exam Leave',
   leave_of_absence: 'Leave of Absence',
 };
+
+// Shared by the final workflow approval and HR-recorded past leave: books the attendance
+// exception and (unless told not to) charges the leave-year balance.
+async function finalizeApproval(
+  request: ILeaveRequest,
+  actor: NonNullable<AuthRequest['user']>,
+  { deductFromBalance = true }: { deductFromBalance?: boolean } = {}
+): Promise<void> {
+  const actorName = `${actor.firstName} ${actor.lastName}`;
+  const exception = await AttendanceException.create({
+    title: `${LEAVE_TYPE_LABELS[request.leaveType]} - ${request.applicantName}`,
+    type: request.leaveType,
+    scope: 'individual',
+    status: 'approved',
+    startDateKey: request.startDateKey,
+    endDateKey: request.endDateKey,
+    userId: request.applicantId,
+    userName: request.applicantName,
+    notes: request.reason.slice(0, 600),
+    createdById: actor._id,
+    createdByName: actorName,
+    reviewedById: actor._id,
+    reviewedByName: actorName,
+    reviewedAt: new Date(),
+  });
+
+  request.exceptionId = exception._id as any;
+
+  if (!deductFromBalance) return;
+  try {
+    await applyLeaveApprovalToBalance(request);
+  } catch (balanceError) {
+    console.error('Error applying leave approval to balance:', balanceError);
+  }
+}
 
 interface ApprovalChainInput {
   reliefOfficerId?: string;
@@ -300,30 +336,7 @@ export const actOnLeaveRequest = async (req: AuthRequest, res: Response) => {
     if (isLastStep) {
       request.status = 'approved';
 
-      const exception = await AttendanceException.create({
-        title: `${LEAVE_TYPE_LABELS[request.leaveType]} - ${request.applicantName}`,
-        type: request.leaveType,
-        scope: 'individual',
-        status: 'approved',
-        startDateKey: request.startDateKey,
-        endDateKey: request.endDateKey,
-        userId: request.applicantId,
-        userName: request.applicantName,
-        notes: request.reason.slice(0, 600),
-        createdById: req.user!._id,
-        createdByName: `${req.user!.firstName} ${req.user!.lastName}`,
-        reviewedById: req.user!._id,
-        reviewedByName: `${req.user!.firstName} ${req.user!.lastName}`,
-        reviewedAt: new Date(),
-      });
-
-      request.exceptionId = exception._id as any;
-
-      try {
-        await applyLeaveApprovalToBalance(request);
-      } catch (balanceError) {
-        console.error('Error applying leave approval to balance:', balanceError);
-      }
+      await finalizeApproval(request, req.user!);
     } else {
       request.currentStep += 1;
     }
@@ -382,14 +395,16 @@ export const getAllLeaveRequests = async (req: AuthRequest, res: Response) => {
       return res.status(403).json({ message: 'Admin access required' });
     }
 
-    const { status, leaveType, startDate, endDate, returnStatus } = req.query;
+    const { status, leaveType, startDate, endDate, returnStatus, applicantId } = req.query;
     const query: any = {};
 
     if (status && status !== 'all') query.status = status;
     if (leaveType && leaveType !== 'all') query.leaveType = leaveType;
     if (returnStatus && returnStatus !== 'all') query.returnStatus = returnStatus;
-    if (startDate) query.startDateKey = { $gte: startDate };
-    if (endDate) query.endDateKey = { ...query.endDateKey, $lte: endDate };
+    if (applicantId) query.applicantId = applicantId;
+    // Overlap, not containment: leave that straddles either edge of the range still counts.
+    if (endDate) query.startDateKey = { $lte: endDate };
+    if (startDate) query.endDateKey = { $gte: startDate };
 
     const requests = await LeaveRequest.find(query)
       .sort({ createdAt: -1 })
@@ -528,5 +543,71 @@ export const reviewLeaveReturn = async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('Error reviewing leave return:', error);
     res.status(500).json({ message: 'Error reviewing leave return' });
+  }
+};
+
+export const recordPastLeave = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!HR_ROLES.includes(req.user!.role)) {
+      return res.status(403).json({ message: 'Admin access required' });
+    }
+
+    const { applicantId, leaveType, startDateKey, endDateKey, reason, deductFromBalance } = req.body;
+    if (!LEAVE_TYPES.includes(leaveType)) {
+      return res.status(400).json({ message: 'Invalid leave type' });
+    }
+    if (!isValidDateKey(startDateKey) || !isValidDateKey(endDateKey) || startDateKey > endDateKey) {
+      return res.status(400).json({ message: 'Start and end must be valid YYYY-MM-DD dates, start on or before end' });
+    }
+    if (typeof reason !== 'string' || !reason.trim()) {
+      return res.status(400).json({ message: 'Reason is required' });
+    }
+
+    const applicant = await User.findById(applicantId).select('firstName lastName department division');
+    if (!applicant) {
+      return res.status(404).json({ message: 'Employee not found' });
+    }
+
+    const actorName = `${req.user!.firstName} ${req.user!.lastName}`;
+    const request = new LeaveRequest({
+      applicantId: applicant._id,
+      applicantName: `${applicant.firstName} ${applicant.lastName}`,
+      department: applicant.department || 'N/A',
+      division: applicant.division || 'N/A',
+      leaveType,
+      startDateKey,
+      endDateKey,
+      reason: reason.trim(),
+      leaveAllowance: 'not_required',
+      approvalSteps: [{
+        label: 'Recorded by HR',
+        approverId: req.user!._id,
+        approverName: actorName,
+        approverRole: 'hr_admin',
+        status: 'approved',
+        actionAt: new Date(),
+      }],
+      currentStep: 0,
+      status: 'approved',
+      returnStatus: 'confirmed',
+      source: 'hr_record',
+      recordedByName: actorName,
+    });
+
+    await finalizeApproval(request, req.user!, { deductFromBalance: deductFromBalance === true });
+    await request.save();
+
+    await createAuditLog(
+      req.user!._id.toString(),
+      'create',
+      'LeaveRequest',
+      request._id!.toString(),
+      `Recorded past ${LEAVE_TYPE_LABELS[leaveType]} for ${request.applicantName} (${startDateKey} to ${endDateKey}), ${deductFromBalance === true ? 'deducted from' : 'not deducted from'} balance`
+    );
+
+    res.status(201).json(request);
+  } catch (error) {
+    console.error('Error recording past leave:', error);
+    res.status(500).json({ message: 'Error recording past leave' });
   }
 };

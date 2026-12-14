@@ -18,6 +18,7 @@ const cors_1 = __importDefault(require("cors"));
 const morgan_1 = __importDefault(require("morgan"));
 const mongoose_1 = __importDefault(require("mongoose"));
 const dotenv_1 = __importDefault(require("dotenv"));
+const audit_trail_middleware_1 = require("./middleware/audit-trail.middleware");
 dotenv_1.default.config();
 const app = (0, express_1.default)();
 const PORT = Number((_a = process.env.PORT) !== null && _a !== void 0 ? _a : 8000);
@@ -64,6 +65,7 @@ app.use((0, cors_1.default)());
 // app.use(helmet());
 app.use((0, morgan_1.default)('dev'));
 app.use(express_1.default.json());
+app.use(audit_trail_middleware_1.auditTrail);
 // Routes
 app.use('/api/auth', auth_routes_1.default);
 app.use('/api/users', user_routes_1.default);

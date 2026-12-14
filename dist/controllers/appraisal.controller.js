@@ -12,8 +12,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminEditAppraisal = exports.saveCommendation = exports.saveCommitteeReview = exports.unlockQuestion = exports.lockQuestion = exports.deleteAllAppraisals = exports.deleteAppraisal = exports.getAssignedAppraisals = exports.getAllAppraisals = exports.getPendingAppraisals = exports.getMyAppraisals = exports.getAppraisalById = exports.acceptAppraisal = exports.rejectAppraisal = exports.submitReview = exports.initiateAppraisal = void 0;
+exports.adminEditAppraisal = exports.saveCommendation = exports.saveCommitteeReview = exports.unlockQuestion = exports.lockQuestion = exports.deleteAllAppraisals = exports.deleteAppraisal = exports.getAssignedAppraisals = exports.getAllAppraisals = exports.getPendingAppraisals = exports.getMyAppraisals = exports.getAppraisalById = exports.acceptAppraisal = exports.rejectAppraisal = exports.saveDraft = exports.getDraft = exports.submitReview = exports.initiateAppraisal = void 0;
 const Appraisal_1 = __importDefault(require("../models/Appraisal"));
+const AppraisalDraft_1 = __importDefault(require("../models/AppraisalDraft"));
 const AppraisalTemplate_1 = __importDefault(require("../models/AppraisalTemplate"));
 const AppraisalFlow_1 = __importDefault(require("../models/AppraisalFlow"));
 const AppraisalPeriod_1 = __importDefault(require("../models/AppraisalPeriod"));
@@ -112,7 +113,7 @@ const initiateAppraisal = (req, res) => __awaiter(void 0, void 0, void 0, functi
 exports.initiateAppraisal = initiateAppraisal;
 // Submit Review (Generic for any step)
 const submitReview = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s;
     try {
         const { id } = req.params;
         const { stepId, responses, overallScore, comments } = req.body;
@@ -216,10 +217,11 @@ const submitReview = (req, res) => __awaiter(void 0, void 0, void 0, function* (
         // Clear any previous rejection reason
         appraisal.rejectionReason = undefined;
         yield appraisal.save();
+        yield AppraisalDraft_1.default.deleteOne({ appraisal: appraisal._id, stepId, user: (_m = req.user) === null || _m === void 0 ? void 0 : _m._id });
         // Audit Log
-        yield (0, audit_controller_1.createAuditLog)((_o = (_m = req.user) === null || _m === void 0 ? void 0 : _m._id) === null || _o === void 0 ? void 0 : _o.toString(), 'submit_review', 'appraisal', appraisal._id.toString(), `Review submitted for step: ${currentStepConfig.name} by ${(_p = req.user) === null || _p === void 0 ? void 0 : _p.role}`, undefined, { stepId, overallScore });
+        yield (0, audit_controller_1.createAuditLog)((_p = (_o = req.user) === null || _o === void 0 ? void 0 : _o._id) === null || _p === void 0 ? void 0 : _p.toString(), 'submit_review', 'appraisal', appraisal._id.toString(), `Review submitted for step: ${currentStepConfig.name} by ${(_q = req.user) === null || _q === void 0 ? void 0 : _q.role}`, undefined, { stepId, overallScore });
         // Email notifications (fire-and-forget)
-        const reviewerName = `${(_q = req.user) === null || _q === void 0 ? void 0 : _q.firstName} ${(_r = req.user) === null || _r === void 0 ? void 0 : _r.lastName}`;
+        const reviewerName = `${(_r = req.user) === null || _r === void 0 ? void 0 : _r.firstName} ${(_s = req.user) === null || _s === void 0 ? void 0 : _s.lastName}`;
         if (!isReviewerEmployee) {
             const emp = yield User_1.default.findById(appraisal.employee).select('email firstName lastName').lean();
             if (emp === null || emp === void 0 ? void 0 : emp.email) {
@@ -245,6 +247,58 @@ const submitReview = (req, res) => __awaiter(void 0, void 0, void 0, function* (
     }
 });
 exports.submitReview = submitReview;
+// Get the caller's own unfinished review for a step (null if none)
+const getDraft = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    try {
+        const draft = yield AppraisalDraft_1.default.findOne({
+            appraisal: req.params.id,
+            stepId: String(req.query.stepId || ''),
+            user: (_a = req.user) === null || _a === void 0 ? void 0 : _a._id,
+        }).lean();
+        res.json(draft);
+    }
+    catch (error) {
+        console.error('Error fetching draft:', error);
+        res.status(500).json({ message: 'Error fetching draft' });
+    }
+});
+exports.getDraft = getDraft;
+// Save an unfinished review without submitting it. Same access checks as submitReview.
+const saveDraft = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b, _c, _d, _e;
+    try {
+        const { id } = req.params;
+        const { stepId, responses, comments } = req.body;
+        if (!stepId || !Array.isArray(responses)) {
+            return res.status(400).json({ message: 'stepId and responses are required' });
+        }
+        const appraisal = yield Appraisal_1.default.findById(id).populate('workflow');
+        if (!appraisal)
+            return res.status(404).json({ message: 'Appraisal not found' });
+        if (appraisal.status === 'completed') {
+            return res.status(400).json({ message: 'This appraisal is already completed.' });
+        }
+        const workflow = appraisal.workflow;
+        if (!workflow.steps.some((s) => (s._id || s.id).toString() === stepId)) {
+            return res.status(400).json({ message: 'Invalid step ID' });
+        }
+        const assignment = appraisal.stepAssignments.find(sa => sa.stepId === stepId);
+        if (!assignment) {
+            return res.status(400).json({ message: 'Step assignment not found' });
+        }
+        if (((_a = assignment.assignedUser) === null || _a === void 0 ? void 0 : _a.toString()) !== ((_c = (_b = req.user) === null || _b === void 0 ? void 0 : _b._id) === null || _c === void 0 ? void 0 : _c.toString()) && ((_d = req.user) === null || _d === void 0 ? void 0 : _d.role) !== 'super_admin') {
+            return res.status(403).json({ message: 'You are not assigned to this step' });
+        }
+        const draft = yield AppraisalDraft_1.default.findOneAndUpdate({ appraisal: appraisal._id, stepId, user: (_e = req.user) === null || _e === void 0 ? void 0 : _e._id }, { responses, comments }, { upsert: true, new: true, setDefaultsOnInsert: true });
+        res.json(draft);
+    }
+    catch (error) {
+        console.error('Error saving draft:', error);
+        res.status(500).json({ message: 'Error saving draft' });
+    }
+});
+exports.saveDraft = saveDraft;
 // Reject Appraisal (Request Changes)
 const rejectAppraisal = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, _b, _c, _d, _e, _f, _g;
@@ -542,6 +596,7 @@ const deleteAppraisal = (req, res) => __awaiter(void 0, void 0, void 0, function
         const periodName = appraisal.period;
         // Delete the appraisal
         yield Appraisal_1.default.findByIdAndDelete(id);
+        yield AppraisalDraft_1.default.deleteMany({ appraisal: id });
         // Find the period to get its ID
         const period = yield AppraisalPeriod_1.default.findOne({ name: periodName });
         if (period) {
@@ -574,6 +629,7 @@ exports.deleteAppraisal = deleteAppraisal;
 const deleteAllAppraisals = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const result = yield Appraisal_1.default.deleteMany({});
+        yield AppraisalDraft_1.default.deleteMany({});
         res.status(200).json({
             message: 'All appraisals deleted successfully',
             deletedCount: result.deletedCount
