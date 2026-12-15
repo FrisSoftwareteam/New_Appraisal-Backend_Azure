@@ -16,6 +16,17 @@ import {
   notifyAppraisalCompleted,
 } from '../services/email.service';
 
+// Tell the employee their appraisal has started. Shared by initiation and the period-start scheduler.
+export async function sendInitiationEmail(appraisal: any) {
+  const emp: any = await User.findById(appraisal.employee).select('email firstName lastName').lean();
+  if (!emp?.email) return;
+  const flow: any = await AppraisalFlow.findById(appraisal.workflow).select('steps').lean();
+  const firstStepName = flow?.steps?.[0]?.name || 'Self Assessment';
+  await notifyAppraisalInitiated(emp.email, `${emp.firstName} ${emp.lastName}`, appraisal.period, firstStepName);
+}
+
+const NOT_STARTED_MESSAGE = 'This appraisal has not started yet. It opens when its period begins.';
+
 // Initiate an appraisal for an employee
 export const initiateAppraisal = async (req: AuthRequest, res: Response) => {
   try {
@@ -68,26 +79,31 @@ export const initiateAppraisal = async (req: AuthRequest, res: Response) => {
       };
     });
 
+    // If the period has not begun, hold the appraisal until it does (see appraisal-start.scheduler).
+    const periodDoc = await AppraisalPeriod.findOne({ name: period });
+    const isScheduled = !!periodDoc && periodDoc.startDate > new Date();
+
     const appraisal = new Appraisal({
       employee: employeeId,
       template: templateId,
       workflow: workflowId,
       period,
-      status: 'in_progress',
+      status: isScheduled ? 'scheduled' : 'in_progress',
       currentStep: 0,
       stepAssignments,
       reviews: [],
       history: [{
-        action: 'initiated',
+        action: isScheduled ? 'scheduled' : 'initiated',
         actor: req.user?._id,
-        comment: 'Appraisal cycle initiated'
+        comment: isScheduled
+          ? `Scheduled to start with period on ${periodDoc!.startDate.toISOString().slice(0, 10)}`
+          : 'Appraisal cycle initiated'
       }]
     });
 
     await appraisal.save();
     
     // Update PeriodStaffAssignment to mark as initialized
-    const periodDoc = await AppraisalPeriod.findOne({ name: period });
     if (periodDoc) {
       await PeriodStaffAssignment.updateOne(
         { 
@@ -113,10 +129,8 @@ export const initiateAppraisal = async (req: AuthRequest, res: Response) => {
       { templateId, workflowId, period }
     );
 
-    const emp = employee as any;
-    const firstStepName = appraisalFlow.steps?.[0]?.name || 'Self Assessment';
-    if (emp.email) {
-      notifyAppraisalInitiated(emp.email, `${emp.firstName} ${emp.lastName}`, period, firstStepName).catch(() => {});
+    if (!isScheduled) {
+      sendInitiationEmail(appraisal).catch(() => {});
     }
     
     res.status(201).json(appraisal);
@@ -134,6 +148,7 @@ export const submitReview = async (req: AuthRequest, res: Response) => {
 
     const appraisal = await Appraisal.findById(id).populate('workflow');
     if (!appraisal) return res.status(404).json({ message: 'Appraisal not found' });
+    if (appraisal.status === 'scheduled') return res.status(400).json({ message: NOT_STARTED_MESSAGE });
 
     // Check if appraisal is completed and user is admin/committee
     if (appraisal.status === 'completed') {
@@ -320,6 +335,7 @@ export const saveDraft = async (req: AuthRequest, res: Response) => {
     if (appraisal.status === 'completed') {
       return res.status(400).json({ message: 'This appraisal is already completed.' });
     }
+    if (appraisal.status === 'scheduled') return res.status(400).json({ message: NOT_STARTED_MESSAGE });
 
     const workflow: any = appraisal.workflow;
     if (!workflow.steps.some((s: any) => (s._id || s.id).toString() === stepId)) {
@@ -456,6 +472,7 @@ export const acceptAppraisal = async (req: AuthRequest, res: Response) => {
     if (req.user?._id?.toString() !== appraisal.employee.toString() && req.user?.role !== 'super_admin') {
       return res.status(403).json({ message: 'Only the employee can accept the appraisal' });
     }
+    if (appraisal.status === 'scheduled') return res.status(400).json({ message: NOT_STARTED_MESSAGE });
 
     if (appraisal.status === 'pending_employee_review') {
       const workflow: any = appraisal.workflow;
@@ -570,7 +587,7 @@ export const acceptAppraisal = async (req: AuthRequest, res: Response) => {
 };
 
 // Get Appraisal by ID
-export const getAppraisalById = async (req: Request, res: Response) => {
+export const getAppraisalById = async (req: AuthRequest, res: Response) => {
   try {
     const appraisal = await Appraisal.findById(req.params.id)
       .populate('employee', 'firstName lastName email department')
@@ -579,6 +596,8 @@ export const getAppraisalById = async (req: Request, res: Response) => {
       .populate('history.actor', 'firstName lastName');
 
     if (!appraisal) return res.status(404).json({ message: 'Appraisal not found' });
+    const isAdmin = ['hr_admin', 'appraisal_committee', 'super_admin'].includes(req.user?.role || '');
+    if (appraisal.status === 'scheduled' && !isAdmin) return res.status(404).json({ message: 'Appraisal not found' });
     res.json(appraisal);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching appraisal', error });
@@ -588,7 +607,7 @@ export const getAppraisalById = async (req: Request, res: Response) => {
 // Get Appraisals for User (My Appraisals)
 export const getMyAppraisals = async (req: AuthRequest, res: Response) => {
   try {
-    const appraisals = await Appraisal.find({ employee: req.user?._id })
+    const appraisals = await Appraisal.find({ employee: req.user?._id, status: { $ne: 'scheduled' } })
       .populate('employee', 'firstName lastName email department division grade role')
       .populate('template')
       .populate('workflow')
@@ -625,8 +644,10 @@ export const getPendingAppraisals = async (req: AuthRequest, res: Response) => {
 // Get All Appraisals (Admin/HR)
 export const getAllAppraisals = async (req: Request, res: Response) => {
   try {
-    const { employeeId } = req.query;
-    const filter = employeeId ? { employee: employeeId } : {};
+    const { employeeId, period } = req.query;
+    const filter: Record<string, unknown> = {};
+    if (employeeId) filter.employee = employeeId;
+    if (typeof period === 'string' && period) filter.period = period;
     const appraisals = await Appraisal.find(filter)
       .populate('employee', 'firstName lastName email department')
       .populate('template', 'name')
@@ -645,6 +666,7 @@ export const getAssignedAppraisals = async (req: AuthRequest, res: Response) => 
     const userId = req.user?._id;
     
     // Find appraisals where the user is assigned to a step that is pending or in_progress
+    const { period } = req.query;
     const appraisals = await Appraisal.find({
       'stepAssignments': {
         $elemMatch: {
@@ -652,7 +674,8 @@ export const getAssignedAppraisals = async (req: AuthRequest, res: Response) => 
           status: { $in: ['pending', 'in_progress'] }
         }
       },
-      status: { $ne: 'completed' }
+      status: { $nin: ['completed', 'scheduled'] },
+      ...(typeof period === 'string' && period ? { period } : {}),
     })
     .populate('employee', 'firstName lastName email department')
     .populate('template')

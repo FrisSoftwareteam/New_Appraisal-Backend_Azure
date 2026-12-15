@@ -236,7 +236,7 @@ const getOrganizationStats = async (res: Response) => {
 const getPersonalStats = async (res: Response, userId: mongoose.Types.ObjectId | string) => {
   const [statusCounts, completedScoreStats, myRecentAppraisals, myPeriods] = await Promise.all([
     Appraisal.aggregate<StatusCountRow>([
-      { $match: { employee: new mongoose.Types.ObjectId(userId.toString()) } },
+      { $match: { employee: new mongoose.Types.ObjectId(userId.toString()), status: { $ne: 'scheduled' } } },
       {
         $group: {
           _id: '$status',
@@ -259,7 +259,7 @@ const getPersonalStats = async (res: Response, userId: mongoose.Types.ObjectId |
         }
       }
     ]),
-    Appraisal.find({ employee: userId })
+    Appraisal.find({ employee: userId, status: { $ne: 'scheduled' } })
       .select('_id employee workflow status currentStep updatedAt')
       .sort({ updatedAt: -1 })
       .limit(5)
