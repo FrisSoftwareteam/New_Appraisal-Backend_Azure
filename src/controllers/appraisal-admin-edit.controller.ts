@@ -48,7 +48,8 @@ export const getAppraisalForUser = async (req: AuthRequest, res: Response) => {
 
     // Check if user has permission to view this appraisal
     // Employees can view their own appraisals, admins can view any appraisal, assigned reviewers can view appraisals they review
-    if (!isEmployee && !isAdmin && !isAssignedReviewer) {
+    // Before the period starts, only admins may see a scheduled appraisal.
+    if ((!isEmployee && !isAdmin && !isAssignedReviewer) || (appraisal.status === 'scheduled' && !isAdmin)) {
       return res.status(403).json({ message: 'You do not have permission to view this appraisal' });
     }
 

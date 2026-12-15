@@ -102,6 +102,7 @@ app.get('/api/health', (req, res) => {
 
 import { seedRoles } from './controllers/role.controller';
 import { startAttendanceReminderScheduler } from './services/attendance-reminder.scheduler';
+import { startAppraisalStartScheduler } from './services/appraisal-start.scheduler';
 
 // ...
 
@@ -183,6 +184,12 @@ mongoose
       await startAttendanceReminderScheduler();
     } catch (err) {
       console.error('Error starting attendance reminder scheduler:', err);
+    }
+
+    try {
+      startAppraisalStartScheduler();
+    } catch (err) {
+      console.error('Error starting appraisal start scheduler:', err);
     }
   })
   .catch((err) => {

@@ -2,7 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 import { UserRole } from './User';
 import { FlowStepStatus } from './AppraisalFlow';
 
-export type AppraisalStatus = "not_started" | "self_review" | "in_review" | "completed" | "cancelled" | "pending_employee_review" | "in_progress";
+export type AppraisalStatus = "scheduled" | "not_started" | "self_review" | "in_review" | "completed" | "cancelled" | "pending_employee_review" | "in_progress";
 
 export interface IAppraisalResponse {
   questionId: string;
@@ -143,7 +143,7 @@ const AppraisalSchema: Schema = new Schema({
   period: { type: String, required: true },
   status: {
     type: String,
-    enum: ['setup', 'in_progress', 'completed', 'cancelled', 'pending_employee_review'],
+    enum: ['setup', 'scheduled', 'in_progress', 'completed', 'cancelled', 'pending_employee_review'],
     default: 'setup'
   },
   currentStep: { type: Number, default: 0 },
