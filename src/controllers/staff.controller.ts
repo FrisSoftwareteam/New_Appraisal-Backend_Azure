@@ -19,7 +19,8 @@ import type { TrainingSignalMap } from '../services/training.service';
 /** Shared list filters for getAllStaff / getStaffOptions. */
 function buildStaffListQuery(req: Request): Record<string, unknown> {
   const { search, department, division, grade } = req.query;
-  const query: Record<string, unknown> = {};
+  // Debug/system account: keep it in the DB but never list it as staff.
+  const query: Record<string, unknown> = { email: { $ne: 'admin@company.com' } };
 
   if (search && typeof search === 'string') {
     query.$or = [

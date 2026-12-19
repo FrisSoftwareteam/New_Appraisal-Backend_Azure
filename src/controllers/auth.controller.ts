@@ -117,11 +117,9 @@ export const getMe = async (req: any, res: Response) => {
 // Debug login endpoint for development only
 export const debugLogin = async (req: Request, res: Response) => {
   try {
-    // Only allow in development
-    if (process.env.NODE_ENV === "production") {
-      return res
-        .status(403)
-        .json({ error: "Debug login not available in production" });
+    // Opt-in only: Azure doesn't set NODE_ENV, so a "production" check left this open.
+    if (process.env.ALLOW_DEBUG_LOGIN !== "true") {
+      return res.status(404).json({ error: "Not found" });
     }
 
     const { role } = req.body;
