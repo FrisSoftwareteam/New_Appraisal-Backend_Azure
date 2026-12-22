@@ -611,6 +611,7 @@ export const getMyAppraisals = async (req: AuthRequest, res: Response) => {
       .populate('employee', 'firstName lastName email department division grade role')
       .populate('template')
       .populate('workflow')
+      .populate('stepAssignments.assignedUser', 'firstName lastName')
       .sort({ createdAt: -1 });
     res.json(appraisals);
   } catch (error) {
@@ -697,6 +698,8 @@ export const getAssignedAppraisals = async (req: AuthRequest, res: Response) => 
       return assignment && assignment.assignedUser?.toString() === userId?.toString();
     });
 
+    // Populate after filtering: the filter above compares assignedUser as a raw id
+    await Appraisal.populate(activeAppraisals, { path: 'stepAssignments.assignedUser', select: 'firstName lastName' });
     res.json(activeAppraisals);
   } catch (error) {
     console.error('Error fetching assigned appraisals:', error);
