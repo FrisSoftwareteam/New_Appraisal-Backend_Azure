@@ -9,25 +9,25 @@ export interface AuthRequest extends Request {
 }
 
 export const authenticate = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  const token = req.header('Authorization')?.replace('Bearer ', '');
+  let decoded: { id: string };
   try {
-    const token = req.header('Authorization')?.replace('Bearer ', '');
-
-    if (!token) {
-      throw new Error();
-    }
-
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string };
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      throw new Error();
-    }
-
-    req.user = user;
-    next();
-  } catch (error) {
-    res.status(401).send({ error: 'Please authenticate.' });
+    decoded = jwt.verify(token ?? '', JWT_SECRET) as { id: string };
+  } catch {
+    return res.status(401).send({ error: 'Please authenticate.' });
   }
+
+  try {
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      return res.status(401).send({ error: 'Please authenticate.' });
+    }
+    req.user = user;
+  } catch (error) {
+    // Not a 401: the frontend signs the user out on 401, and a database failure says nothing about the login.
+    return next(error);
+  }
+  next();
 };
 
 
